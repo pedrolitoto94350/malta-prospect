@@ -1,0 +1,203 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Utilisateur unique (toi)
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  password      String    // Hashé avec bcrypt/argon2
+  emailVerified DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  // Relations
+  clients       Client[]
+  projects      Project[]
+  prospects     Prospect[]
+  invoices      Invoice[]
+  apiKeys       ApiKey[]
+  
+  @@map("users")
+}
+
+// Clients à Malte
+model Client {
+  id          String   @id @default(cuid())
+  name        String
+  email       String   @unique
+  phone       String?
+  address     String?  // Adresse à Malte
+  city        String?  // Ville à Malte (Valletta, Sliema, etc.)
+  postalCode  String?
+  country     String   @default("Malta")
+  notes       String?
+  status      String   @default("lead") // lead, active, archived
+  
+  // Relations
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projects    Project[]
+  invoices    Invoice[]
+  
+  // Métadonnées
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("clients")
+}
+
+// Projets (sites web)
+model Project {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  template    String   @default("basic") // basic, premium, custom
+  status      String   @default("draft") // draft, generating, deployed, live
+  
+  // URLs
+  repoUrl     String?  // URL GitHub du template cloné
+  vercelUrl   String?  // URL Vercel déployée
+  customDomain String? // Domaine personnalisé
+  
+  // Configuration
+  config      Json?    // Configuration JSON du projet
+  
+  // Relations
+  clientId    String
+  client      Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invoices    Invoice[]
+  
+  // Métadonnées
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  deployedAt  DateTime?
+  
+  @@map("projects")
+}
+
+// Prospects/Leads à Malte
+model Prospect {
+  id          String   @id @default(cuid())
+  firstName   String
+  lastName    String
+  email       String   @unique
+  phone       String?
+  company     String?
+  jobTitle    String?
+  
+  // Localisation Malte
+  address     String?
+  city        String?  // Valletta, Sliema, St. Julian's, etc.
+  postalCode  String?
+  location    Json?    // Coordonnées GPS {lat, lng}
+  
+  // Métier/secteur
+  industry    String?  // Tourisme, Immobilier, Finance, etc.
+  source      String?  // comment tu as trouvé ce lead
+  
+  // Statut prospection
+  status      String   @default("new") // new, contacted, meeting, proposal, converted
+  notes       String?
+  tags        String[]
+  
+  // Rappels
+  nextContact DateTime?
+  
+  // Relations
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Métadonnées
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("prospects")
+}
+
+// Factures
+model Invoice {
+  id          String   @id @default(cuid())
+  invoiceNumber String @unique
+  status      String   @default("draft") // draft, sent, paid, overdue
+  
+  // Montants
+  amount      Decimal  @db.Decimal(10, 2)
+  taxRate     Decimal  @db.Decimal(5, 2) @default(18.00) // TVA Malte
+  totalAmount Decimal  @db.Decimal(10, 2)
+  currency    String   @default("EUR")
+  
+  // Détails
+  description String?
+  items       Json     // [{description, quantity, unitPrice, total}]
+  
+  // Dates
+  issueDate   DateTime @default(now())
+  dueDate     DateTime
+  paidAt      DateTime?
+  
+  // PDF
+  pdfUrl      String?  // URL du PDF stocké
+  
+  // Stripe
+  stripePaymentId String?
+  stripeInvoiceId String?
+  
+  // Relations
+  clientId    String
+  client      Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  projectId   String?
+  project     Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Métadonnées
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("invoices")
+}
+
+// Clés API pour intégrations
+model ApiKey {
+  id          String   @id @default(cuid())
+  name        String
+  key         String   @unique
+  type        String   @default("vercel") // vercel, stripe, resend, etc.
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Sécurité
+  lastUsedAt  DateTime?
+  expiresAt   DateTime?
+  isActive    Boolean  @default(true)
+  
+  // Métadonnées
+  createdAt   DateTime @default(now())
+  
+  @@map("api_keys")
+}
+
+// Logs d'activité
+model ActivityLog {
+  id          String   @id @default(cuid())
+  action      String   // created, updated, deleted, deployed, etc.
+  entityType  String   // client, project, prospect, invoice
+  entityId    String
+  details     Json?
+  
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  createdAt   DateTime @default(now())
+  
+  @@map("activity_logs")
+}
